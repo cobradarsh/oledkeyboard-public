@@ -1,0 +1,97 @@
+# Builds OledKeyboard for RootHide (iOS 15-16, arm64 + arm64e) and test-renders the
+# keyboard in the iOS Simulator.
+#
+# build:   macOS + Xcode clang, because the arm64e slice must use the versioned ptrauth
+#          ABI (cpusubtype 0x80000002) or dyld silently refuses it in arm64e processes.
+#          tools/verify_arm64e.py fails the job if either binary isn't versioned arm64e.
+# simtest: compiles the tweak into a small simulator app, shows a dark keyboard and
+#          screenshots it (stock / self-test fallback / colored + live color change).
+name: Build OledKeyboard
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          sw_vers
+          xcodebuild -version
+          clang --version
+
+      - name: Install packaging tools (ldid, xz, dpkg)
+        run: |
+          brew install ldid xz dpkg || true
+          ldid -V || true
+
+      - name: Install RootHide Theos
+        run: |
+          git clone --recursive https://github.com/roothide/theos.git "$HOME/theos"
+          echo "THEOS=$HOME/theos" >> "$GITHUB_ENV"
+
+      - name: Get iOS 16.5 SDK
+        run: |
+          mkdir -p "$HOME/theos/sdks" && cd "$HOME/theos/sdks"
+          curl -fsSL -o iPhoneOS16.5.sdk.tar.xz \
+            https://github.com/theos/sdks/releases/latest/download/iPhoneOS16.5.sdk.tar.xz
+          tar xf iPhoneOS16.5.sdk.tar.xz
+          ls -d iPhoneOS*.sdk
+
+      - name: Build package
+        run: |
+          set -o pipefail
+          make clean || true
+          make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide 2>&1 | tee build.log
+          ls -la packages
+
+      - name: Verify binaries and package
+        run: |
+          set -e
+          DY=$(find .theos/_ -path '*DynamicLibraries/OledKeyboard.dylib' | head -1)
+          PB=$(find .theos/_ -path '*OledKeyboardPrefs.bundle/OledKeyboardPrefs' | head -1)
+          echo "tweak: $DY"; echo "prefs: $PB"
+          python3 tools/verify_arm64e.py "$DY"
+          python3 tools/verify_arm64e.py "$PB"
+          lipo -info "$DY" "$PB"
+          otool -L "$DY"
+          nm -u "$DY" | head -80
+          DEB=$(ls packages/*.deb | head -1)
+          dpkg-deb -f "$DEB"
+          dpkg-deb -c "$DEB"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oledkeyboard-deb
+          path: packages/*.deb
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: build-log
+          path: build.log
+
+  simtest:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-14
+            ios: "17.0"
+          - runner: macos-15
+            ios: "18.0"
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Render test in the iOS Simulator
+        run: bash sim/run_sim_test.sh "${{ matrix.ios }}" "simout-${{ matrix.ios }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: simtest-ios${{ matrix.ios }}
+          path: simout-${{ matrix.ios }}
