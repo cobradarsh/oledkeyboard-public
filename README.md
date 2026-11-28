@@ -1,4 +1,4 @@
-# OledKeyboard 0.1.3 (custom build)
+# OledKeyboard 0.1.4 (custom build)
 
 OLED-black iOS keyboard with colored characters, for RootHide (iOS 15–16, ElleKit).
 Rewrite of dvntm's OledKeyboard 0.0.3: same background behaviour, plus black key caps,
