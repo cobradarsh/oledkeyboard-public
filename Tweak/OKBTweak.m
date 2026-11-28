@@ -557,7 +557,10 @@ static id OKBSuffixedKey(id key, NSString *suffix) {
     return [key stringByAppendingString:suffix];
 }
 
-// cacheKey returns a string, cacheKeysForRenderFlags: an array of strings.
+// cacheKey returns a string; cacheKeysForRenderFlags: returns a dictionary of
+// render flag -> key string (e.g. 1 = key shapes, 4 = characters). The key-shape
+// entry is built from the *default* keyplane's token, not from -cacheKey, so every
+// value has to be suffixed here or stock gray key shapes get reused.
 static id OKBSuffixedKeys(id view, id keys) {
     OKBSettings s = OKBCurrent();
     BOOL wants = OKBViewWantsTheme(view, s);
@@ -569,15 +572,23 @@ static id OKBSuffixedKeys(id view, id keys) {
     });
     if (!keys || !wants) return keys;
     NSString *suffix = OKBThemeSuffix(s);
-    if ([keys isKindOfClass:[NSString class]]) return OKBSuffixedKey(keys, suffix);
-    if (![keys isKindOfClass:[NSArray class]]) return keys;
-    NSMutableArray *out = [NSMutableArray arrayWithCapacity:[(NSArray *)keys count]];
-    for (id k in (NSArray *)keys) [out addObject:OKBSuffixedKey(k, suffix)];
-    if (!atomic_load(&gLoggedThemedKeys)) {
-        NSString *example = [out.firstObject description] ?: @"";
-        OKBLogOnce(&gLoggedThemedKeys, [NSString stringWithFormat:@"themed keyboard cache keys, e.g. %@",
-                                        [example substringToIndex:MIN((NSUInteger)120, example.length)]]);
+    id out = keys;
+    if ([keys isKindOfClass:[NSString class]]) {
+        return OKBSuffixedKey(keys, suffix);
+    } else if ([keys isKindOfClass:[NSDictionary class]]) {
+        NSMutableDictionary *d = [NSMutableDictionary dictionaryWithCapacity:[(NSDictionary *)keys count]];
+        [(NSDictionary *)keys enumerateKeysAndObjectsUsingBlock:^(id flag, id key, __unused BOOL *stop) {
+            d[flag] = OKBSuffixedKey(key, suffix);
+        }];
+        out = d;
+    } else if ([keys isKindOfClass:[NSArray class]]) {
+        NSMutableArray *a = [NSMutableArray arrayWithCapacity:[(NSArray *)keys count]];
+        for (id k in (NSArray *)keys) [a addObject:OKBSuffixedKey(k, suffix)];
+        out = a;
     }
+    if (!atomic_load(&gLoggedThemedKeys))
+        OKBLogOnce(&gLoggedThemedKeys, [NSString stringWithFormat:@"themed keyboard cache keys from %@: %@",
+                                        NSStringFromClass([view class]), OKBShort(out)]);
     return out;
 }
 
@@ -605,6 +616,20 @@ static id okb_kvCacheKey(id self, SEL _cmd) {
 static id (*orig_kvCacheKeys)(id, SEL, id);
 static id okb_kvCacheKeys(id self, SEL _cmd, id flags) {
     id keys = orig_kvCacheKeys(self, _cmd, flags);
+    @try { keys = OKBSuffixedKeys(self, keys); } @catch (__unused id e) {}
+    return keys;
+}
+
+static id (*orig_bgCacheKey)(id, SEL);
+static id okb_bgCacheKey(id self, SEL _cmd) {
+    id key = orig_bgCacheKey(self, _cmd);
+    @try { key = OKBSuffixedKeys(self, key); } @catch (__unused id e) {}
+    return key;
+}
+
+static id (*orig_bgCacheKeys)(id, SEL, id);
+static id okb_bgCacheKeys(id self, SEL _cmd, id flags) {
+    id keys = orig_bgCacheKeys(self, _cmd, flags);
     @try { keys = OKBSuffixedKeys(self, keys); } @catch (__unused id e) {}
     return keys;
 }
@@ -869,6 +894,8 @@ static void OKBInstallHooks(void) {
     OKB_HOOK("UIKBKeyplaneView", cacheKeysForRenderFlags:, kpCacheKeys);
     OKB_HOOK("UIKBKeyView", cacheKey, kvCacheKey);
     OKB_HOOK("UIKBKeyView", cacheKeysForRenderFlags:, kvCacheKeys);
+    OKB_HOOK("UIKBBackgroundView", cacheKey, bgCacheKey);
+    OKB_HOOK("UIKBBackgroundView", cacheKeysForRenderFlags:, bgCacheKeys);
     OKB_HOOK("UIKeyboardCache", displayImagesForView:fromLayout:imageFlags:, cacheDisplayImages);
     OKBHookClassMethod(objc_getClass("UIKeyboardCache"), @selector(enabled),
                        (IMP)&okb_cacheEnabled, (IMP *)&orig_cacheEnabled);
@@ -918,15 +945,15 @@ __attribute__((constructor)) static void OKBInit(void) {
                                                       usingBlock:^(__unused NSNotification *n) {
             OKBSettingsMayHaveChanged();
         }];
-        if (gIsSpringBoard) {
-            // every respring: drop keyboard images rendered before this version or with
-            // an older color, so no app can be served a stale gray keyboard
-            [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidFinishLaunchingNotification
-                                                              object:nil queue:[NSOperationQueue mainQueue]
-                                                          usingBlock:^(__unused NSNotification *n) {
-                OKBPurgeKeyboardCache();
-                OKBLogOnce(&gLoggedPurge, @"purged keyboard image cache at launch");
-            }];
-        }
+        // At every app launch (and every respring): drop this process's keyboard image
+        // cache. Unsandboxed apps (TrollStore installs, SpringBoard) map keyboard images
+        // straight from disk; this clears anything rendered before this version, e.g. stock
+        // gray keys, or themed images 0.1.0-0.1.2 stored under Apple's own keys.
+        [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidFinishLaunchingNotification
+                                                          object:nil queue:[NSOperationQueue mainQueue]
+                                                      usingBlock:^(__unused NSNotification *n) {
+            OKBPurgeKeyboardCache();
+            OKBLogOnce(&gLoggedPurge, @"purged keyboard image cache at launch");
+        }];
     }
 }
