@@ -89,6 +89,14 @@
 - (void)setTextColor:(UIColor *)color;
 @end
 
+// UIKBRenderer: draws one key (or a whole keyplane) into a bitmap context
+@protocol OKBRenderer <NSObject>
+- (CGContextRef)context;
+- (double)scale;
+- (BOOL)colorDetectMode;
+- (void)addPathForTraits:(id)traits displayRect:(CGRect *)displayRect;
+@end
+
 // UIKBKeyplaneView / UIKBKeyView (UIKBCacheableView) and UIKeyboardCache
 @protocol OKBCacheableView <NSObject>
 - (id)cacheKey;
@@ -293,6 +301,8 @@ static BOOL OKBSettingsFromPrefs(OKBSettings *out) {
     s.colorLabels = OKBBool(d, OKB_KEY_COLOR_LABELS, s.colorLabels);
     s.tintDock    = OKBBool(d, OKB_KEY_TINT_DOCK, s.tintDock);
     s.colorPredictions = OKBBool(d, OKB_KEY_COLOR_PREDICTIONS, s.colorPredictions);
+    s.glowLetters = OKBBool(d, OKB_KEY_GLOW_LETTERS, s.glowLetters);
+    s.glowEdges   = OKBBool(d, OKB_KEY_GLOW_EDGES, s.glowEdges);
     id hex = d[@OKB_KEY_LABEL_COLOR];
     uint32_t rgba;
     if ([hex isKindOfClass:[NSString class]] && OKBParseHexColor([hex UTF8String], &rgba)) s.labelRGBA = rgba | 0xFFu;
@@ -502,7 +512,7 @@ static void OKBThemeTraits(id<OKBRenderTraits> t, OKBSettings s, NSString *label
 // cache entry with stock ones (or with an older color).
 static NSString *OKBThemeSuffix(OKBSettings s) {
     NSString *label = s.colorLabels ? OKBLabelColorName() : @"";
-    return [NSString stringWithFormat:@"_okb%d%d%@", s.blackKeys, s.colorLabels, label];
+    return [NSString stringWithFormat:@"_okb%d%d%d%d%@", s.blackKeys, s.colorLabels, s.glowLetters, s.glowEdges, label];
 }
 
 static void OKBProcessKeyTraits(id factory, id traits) {
@@ -643,6 +653,102 @@ static void okb_keyViewDisplayLayer(id self, SEL _cmd, id layer) {
     OKBScheduleSelfTest();
 }
 
+#pragma mark - glow (drawn into the key images by UIKBRenderer)
+
+// Only keys we themed: their trait hash carries our "_okb" suffix (survives copies).
+static BOOL OKBTraitsAreThemed(id traits) {
+    if (!traits || ![traits respondsToSelector:@selector(hashString)]) return NO;
+    NSString *hs = [(id<OKBRenderTraits>)traits hashString];
+    return [hs isKindOfClass:[NSString class]] && [hs rangeOfString:@"_okb"].location != NSNotFound;
+}
+
+static CGContextRef OKBRendererContext(id renderer, double *scale) {
+    if (![renderer respondsToSelector:@selector(context)]) return NULL;
+    if ([renderer respondsToSelector:@selector(colorDetectMode)] && [(id<OKBRenderer>)renderer colorDetectMode]) return NULL;
+    double sc = [renderer respondsToSelector:@selector(scale)] ? [(id<OKBRenderer>)renderer scale] : 0;
+    *scale = sc > 0 ? sc : 3.0;
+    return [(id<OKBRenderer>)renderer context];
+}
+
+// Letters, symbols and glyph images: draw them with a soft shadow in the label color.
+// Shadow blur is in device pixels (not affected by the CTM), hence * scale.
+static void (*orig_renderKeyContents)(id, SEL, id, id);
+static void okb_renderKeyContents(id self, SEL _cmd, id contents, id traits) {
+    OKBSettings s = OKBCurrent();
+    UIColor *c = (s.enabled && s.glowLetters && OKBTraitsAreThemed(traits)) ? OKBLabelUIColor() : nil;
+    double scale = 3.0;
+    CGContextRef ctx = c ? OKBRendererContext(self, &scale) : NULL;
+    if (!ctx) {
+        orig_renderKeyContents(self, _cmd, contents, traits);
+        return;
+    }
+    CGContextSaveGState(ctx);
+    CGContextSetShadowWithColor(ctx, CGSizeZero, 4.0 * scale, [c colorWithAlphaComponent:0.95].CGColor);
+    orig_renderKeyContents(self, _cmd, contents, traits);
+    CGContextRestoreGState(ctx);
+}
+
+// Key shapes: after UIKit fills the (black) key, stroke its outline with a faint,
+// glowing line in the label color.
+static void OKBDrawGlowRim(id renderer, id traits) {
+    OKBSettings s = OKBCurrent();
+    if (!(s.enabled && s.glowEdges && OKBTraitsAreThemed(traits))) return;
+    if (![renderer respondsToSelector:@selector(addPathForTraits:displayRect:)]) return;
+    UIColor *c = OKBLabelUIColor();
+    double scale = 3.0;
+    CGContextRef ctx = c ? OKBRendererContext(renderer, &scale) : NULL;
+    if (!ctx) return;
+    CGContextSaveGState(ctx);
+    CGContextBeginPath(ctx);
+    CGRect display = CGRectZero;
+    [(id<OKBRenderer>)renderer addPathForTraits:traits displayRect:&display];
+    if (!CGContextIsPathEmpty(ctx)) {
+        CGContextSetLineWidth(ctx, 1.0);
+        CGContextSetStrokeColorWithColor(ctx, [c colorWithAlphaComponent:0.45].CGColor);
+        CGContextSetShadowWithColor(ctx, CGSizeZero, 3.0 * scale, [c colorWithAlphaComponent:0.9].CGColor);
+        CGContextStrokePath(ctx);
+    }
+    CGContextRestoreGState(ctx);
+}
+
+static __thread int gBackgroundDepth;   // the two variants may call each other: draw once
+
+static void (*orig_renderBackground)(id, SEL, id);
+static void okb_renderBackground(id self, SEL _cmd, id traits) {
+    gBackgroundDepth++;
+    orig_renderBackground(self, _cmd, traits);
+    gBackgroundDepth--;
+    if (gBackgroundDepth == 0) {
+        @try { OKBDrawGlowRim(self, traits); } @catch (__unused id e) {}
+    }
+}
+
+static void (*orig_renderBackgroundCaching)(id, SEL, id, BOOL);
+static void okb_renderBackgroundCaching(id self, SEL _cmd, id traits, BOOL allowCaching) {
+    gBackgroundDepth++;
+    orig_renderBackgroundCaching(self, _cmd, traits, allowCaching);
+    gBackgroundDepth--;
+    if (gBackgroundDepth == 0) {
+        @try { OKBDrawGlowRim(self, traits); } @catch (__unused id e) {}
+    }
+}
+
+// Ordinary views (prediction words, dock icons): a layer shadow does the same job.
+static void OKBApplyGlowLayer(CALayer *layer, UIColor *color) {
+    if (!layer) return;
+    if (color) {
+        CGColorRef cg = color.CGColor;
+        if (layer.shadowOpacity != 0.85f || !layer.shadowColor || !CGColorEqualToColor(layer.shadowColor, cg)) {
+            layer.shadowColor = cg;
+            layer.shadowOffset = CGSizeZero;
+            layer.shadowRadius = 3.5;
+            layer.shadowOpacity = 0.85f;
+        }
+    } else if (layer.shadowOpacity == 0.85f && layer.shadowRadius == 3.5) {
+        layer.shadowOpacity = 0;     // only undo a glow we added
+    }
+}
+
 static id (*orig_darkGlyphColor)(id, SEL);
 static id okb_darkGlyphColor(id self, SEL _cmd) {
     OKBSettings s = OKBCurrent();
@@ -693,12 +799,13 @@ static void (*orig_dockLayoutSubviews)(id, SEL);
 // Dock icons under the keys: the globe, the mic, and buttons other tweaks put there
 // (e.g. Textyle). Template / SF Symbol images follow tintColor; UIKit's own dock
 // items also ask +[UIKeyboardDockItem _darkStyleGlyphColor] (hooked above).
-static void OKBTintDockSubviews(UIView *view, UIColor *color, int depth) {
+static void OKBTintDockSubviews(UIView *view, UIColor *color, UIColor *glow, int depth) {
     if (depth > 6) return;
     for (UIView *v in view.subviews) {
         if (([v isKindOfClass:[UIButton class]] || [v isKindOfClass:[UIImageView class]]) && ![v.tintColor isEqual:color])
             v.tintColor = color;
-        OKBTintDockSubviews(v, color, depth + 1);
+        if ([v isKindOfClass:[UIButton class]]) OKBApplyGlowLayer(v.layer, glow);
+        OKBTintDockSubviews(v, color, glow, depth + 1);
     }
 }
 
@@ -709,7 +816,7 @@ static void okb_dockLayoutSubviews(UIView *self, SEL _cmd) {
     self.backgroundColor = OKBBackdropColor(self);
     if (s.tintDock && OKBViewIsDark(self)) {
         UIColor *c = OKBLabelUIColor();
-        if (c) OKBTintDockSubviews(self, c, 0);
+        if (c) OKBTintDockSubviews(self, c, s.glowLetters ? c : nil, 0);
     }
 }
 
@@ -788,12 +895,14 @@ static void OKBBlackenPredictionCell(id cell) {
 
 static void OKBApplyPredictionColors(id cell) {
     OKBBlackenPredictionCell(cell);
-    if (!OKBPredictionThemeActive(cell)) return;
-    UIColor *c = OKBLabelUIColor();
-    if (!c) return;
     UILabel *normal = [cell respondsToSelector:@selector(normalLabel)] ? [(id<OKBPredictionCell>)cell normalLabel] : nil;
-    if ([normal isKindOfClass:[UILabel class]] && ![normal.textColor isEqual:c]) normal.textColor = c;
     id morph = [cell respondsToSelector:@selector(morphingLabel)] ? [(id<OKBPredictionCell>)cell morphingLabel] : nil;
+    UIColor *c = OKBPredictionThemeActive(cell) ? OKBLabelUIColor() : nil;
+    UIColor *glow = (c && OKBCurrent().glowLetters) ? c : nil;
+    if ([normal isKindOfClass:[UILabel class]]) OKBApplyGlowLayer(normal.layer, glow);
+    if ([morph isKindOfClass:[UIView class]]) OKBApplyGlowLayer([(UIView *)morph layer], glow);
+    if (!c) return;
+    if ([normal isKindOfClass:[UILabel class]] && ![normal.textColor isEqual:c]) normal.textColor = c;
     if ([morph respondsToSelector:@selector(textColor)] && [morph respondsToSelector:@selector(setTextColor:)]) {
         if (![[(id<OKBColoredLabel>)morph textColor] isEqual:c]) [(id<OKBColoredLabel>)morph setTextColor:c];
     }
@@ -914,6 +1023,9 @@ static void OKBInstallHooks(void) {
     OKB_HOOK("UIKBRenderFactory", backgroundTraitsForKeyplane:, backgroundTraits);
     OKB_HOOK("UIKBKeyplaneView", displayLayer:, keyplaneDisplayLayer);
     OKB_HOOK("UIKBKeyView", displayLayer:, keyViewDisplayLayer);
+    OKB_HOOK("UIKBRenderer", renderKeyContents:withTraits:, renderKeyContents);
+    OKB_HOOK("UIKBRenderer", renderBackgroundTraits:, renderBackground);
+    OKB_HOOK("UIKBRenderer", renderBackgroundTraits:allowCaching:, renderBackgroundCaching);
     OKB_HOOK("UIKBKeyplaneView", cacheKey, kpCacheKey);
     OKB_HOOK("UIKBKeyplaneView", cacheKeysForRenderFlags:, kpCacheKeys);
     OKB_HOOK("UIKBKeyView", cacheKey, kvCacheKey);

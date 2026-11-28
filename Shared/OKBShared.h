@@ -34,6 +34,8 @@
 #define OKB_KEY_LABEL_COLOR  "labelColor"    // "#RRGGBB"
 #define OKB_KEY_TINT_DOCK    "tintDock"      // color the globe / dock icons under the keys
 #define OKB_KEY_COLOR_PREDICTIONS "colorPredictions" // color the words in the prediction bar
+#define OKB_KEY_GLOW_LETTERS "glowLetters"   // soft halo around characters, suggestions, dock icons
+#define OKB_KEY_GLOW_EDGES   "glowEdges"     // faint glowing rim around each key
 
 #define OKB_DEFAULT_LABEL_COLOR      "#64D2FF"
 #define OKB_DEFAULT_LABEL_RGBA       0x64D2FFFFu
@@ -44,6 +46,8 @@ typedef struct {
     bool     colorLabels;
     bool     tintDock;
     bool     colorPredictions;
+    bool     glowLetters;
+    bool     glowEdges;
     uint32_t labelRGBA;      // 0xRRGGBBAA
 } OKBSettings;
 
@@ -54,6 +58,8 @@ static inline OKBSettings OKBDefaultSettings(void) {
     s.colorLabels = true;
     s.tintDock = true;
     s.colorPredictions = true;
+    s.glowLetters = true;
+    s.glowEdges = true;
     s.labelRGBA = OKB_DEFAULT_LABEL_RGBA;
     return s;
 }
@@ -63,6 +69,7 @@ static inline OKBSettings OKBDefaultSettings(void) {
 //   bits 16..47 : label color 0xRRGGBBAA
 //   bit 0..3    : enabled, blackKeys, colorLabels, tintDock
 //   bit 4       : prediction words NOT colored (inverted so state from 0.1.0 means "on")
+//   bit 5, 6    : NO letter glow, NO key-edge glow (inverted the same way)
 #define OKB_STATE_VALID (1ULL << 63)
 
 static inline uint64_t OKBPackSettings(OKBSettings s) {
@@ -73,6 +80,8 @@ static inline uint64_t OKBPackSettings(OKBSettings s) {
     if (s.colorLabels) v |= 1ULL << 2;
     if (s.tintDock)    v |= 1ULL << 3;
     if (!s.colorPredictions) v |= 1ULL << 4;
+    if (!s.glowLetters) v |= 1ULL << 5;
+    if (!s.glowEdges)   v |= 1ULL << 6;
     return v;
 }
 
@@ -84,6 +93,8 @@ static inline bool OKBUnpackSettings(uint64_t v, OKBSettings *out) {
     out->colorLabels = (v >> 2) & 1;
     out->tintDock    = (v >> 3) & 1;
     out->colorPredictions = !((v >> 4) & 1);
+    out->glowLetters = !((v >> 5) & 1);
+    out->glowEdges   = !((v >> 6) & 1);
     return true;
 }
 
@@ -91,6 +102,7 @@ static inline bool OKBSettingsEqual(OKBSettings a, OKBSettings b) {
     return a.enabled == b.enabled && a.blackKeys == b.blackKeys &&
            a.colorLabels == b.colorLabels && a.tintDock == b.tintDock &&
            a.colorPredictions == b.colorPredictions &&
+           a.glowLetters == b.glowLetters && a.glowEdges == b.glowEdges &&
            a.labelRGBA == b.labelRGBA;
 }
 

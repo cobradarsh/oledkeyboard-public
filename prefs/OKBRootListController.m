@@ -48,6 +48,8 @@ static OKBSettings OKBReadSettings(void) {
     s.colorLabels = OKBPrefBool(OKB_KEY_COLOR_LABELS, s.colorLabels);
     s.tintDock    = OKBPrefBool(OKB_KEY_TINT_DOCK, s.tintDock);
     s.colorPredictions = OKBPrefBool(OKB_KEY_COLOR_PREDICTIONS, s.colorPredictions);
+    s.glowLetters = OKBPrefBool(OKB_KEY_GLOW_LETTERS, s.glowLetters);
+    s.glowEdges   = OKBPrefBool(OKB_KEY_GLOW_EDGES, s.glowEdges);
     s.labelRGBA   = OKBPrefLabelRGBA();
     return s;
 }
@@ -255,6 +257,10 @@ static NSArray<NSString *> *OKBPresetNames(void) {
         [presets setProperty:@56 forKey:@"height"];
         [s addObject:presets];
 
+        [s addObject:[self okb_group:@"Glow" footer:@"Glowing letters puts a soft halo in the character color around letters, suggestions and dock icons. Glowing key edges draws a faint glowing rim around each key."]];
+        [s addObject:[self okb_switch:@"Glowing letters" key:OKB_KEY_GLOW_LETTERS fallback:YES]];
+        [s addObject:[self okb_switch:@"Glowing key edges" key:OKB_KEY_GLOW_EDGES fallback:YES]];
+
         [s addObject:[self okb_group:@"Extras" footer:@"Colors the globe, microphone and other dock icons under the keys (including buttons added by other tweaks, when their icon follows the tint)."]];
         [s addObject:[self okb_switch:@"Color globe & dock icons" key:OKB_KEY_TINT_DOCK fallback:YES]];
 
@@ -347,7 +353,8 @@ static NSArray<NSString *> *OKBPresetNames(void) {
 
 - (void)okb_resetDefaults:(PSSpecifier *)specifier {
     const char *keys[] = { OKB_KEY_ENABLED, OKB_KEY_BLACK_KEYS, OKB_KEY_COLOR_LABELS,
-                           OKB_KEY_LABEL_COLOR, OKB_KEY_TINT_DOCK, OKB_KEY_COLOR_PREDICTIONS, NULL };
+                           OKB_KEY_LABEL_COLOR, OKB_KEY_TINT_DOCK, OKB_KEY_COLOR_PREDICTIONS,
+                           OKB_KEY_GLOW_LETTERS, OKB_KEY_GLOW_EDGES, NULL };
     for (int i = 0; keys[i]; i++)
         CFPreferencesSetAppValue((__bridge CFStringRef)@(keys[i]), NULL, OKB_CF_DOMAIN);
     CFPreferencesAppSynchronize(OKB_CF_DOMAIN);
