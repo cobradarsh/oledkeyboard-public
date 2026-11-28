@@ -35,11 +35,13 @@ xcrun -sdk iphonesimulator clang -target "$ARCH-apple-ios15.0-simulator" -isysro
     -fobjc-arc -fmodules -g -O0 -Wall -DOKB_SIMULATOR=1 \
     "$ROOT/sim/probe/main.m" "$ROOT/Tweak/OKBTweak.m" \
     -framework UIKit -framework CoreGraphics -framework QuartzCore \
+    -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __entitlements -Xlinker "$ROOT/sim/probe/probe.entitlements" \
     -o "$APP/OKBProbe" > "$OUT/probe_build.log" 2>&1
 cat "$OUT/probe_build.log"
 [ -x "$APP/OKBProbe" ] || { echo "probe build failed"; exit 1; }
 cp "$ROOT/sim/probe/Info.plist" "$APP/Info.plist"
-codesign --force --sign - --entitlements "$ROOT/sim/probe/probe.entitlements" "$APP"
+# simulator apps carry entitlements in __TEXT,__entitlements; the signature stays plain ad-hoc
+codesign --force --sign - --timestamp=none "$APP"
 
 # ---- simulator
 UDID="$(xcrun simctl create OKBPhone "$DEVTYPE" "$RUNTIME")"
