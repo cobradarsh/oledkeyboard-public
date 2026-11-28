@@ -1,4 +1,4 @@
-# OledKeyboard 0.1.0 (custom build)
+# OledKeyboard 0.1.1 (custom build)
 
 OLED-black iOS keyboard with colored characters, for RootHide (iOS 15–16, ElleKit).
 Rewrite of dvntm's OledKeyboard 0.0.3: same background behaviour, plus black key caps,
@@ -12,6 +12,7 @@ colored labels, and a Settings pane.
 | Black key caps and key pop-ups | `-[UIKBRenderFactory traitsForKey:onKeyplane:]` → background gradient `UIKBColorBlack`, render effects (shadows/edges) removed |
 | Colored characters | Text color in the key traits is set to a custom name `OKBC_RRGGBBAA`; a `UIKBGetNamedColor` hook turns it into the color picked in Settings |
 | Long-press accent menu | Selected entry is filled with the label color, black text |
+| Prediction bar words | `TUIPredictionViewCell` (TextInputUI): `setTextColor:`, `_updateColorsForRenderConfig:highlighted:`, `layoutSubviews`, text-attribute methods |
 | Globe / mic icons (optional) | `+[UIKeyboardDockItem _darkStyleGlyphColor]` |
 
 Only the dark keyboard is changed (Dark Mode, or apps that ask for a dark keyboard).
@@ -27,7 +28,7 @@ Lock-screen passcode keyboards are never touched.
 
 ## Settings → OLED Keyboard
 - **Enabled**
-- **Black keys**, **Color the characters**
+- **Black keys**, **Color the characters**, **Color prediction words**
 - **Color**: opens the iOS color picker. Presets: red, orange, yellow, green, cyan, blue, purple, pink, white
 - **Color globe & mic icons**
 - **Try it**: a text field to see the keyboard without leaving Settings

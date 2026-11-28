@@ -72,6 +72,18 @@
 - (id)renderConfig;
 @end
 
+// prediction bar (TextInputUI): TUIPredictionViewCell and its labels
+@protocol OKBPredictionCell <NSObject>
+- (UILabel *)normalLabel;
+- (id)morphingLabel;
+- (id)renderConfig;
+@end
+
+@protocol OKBColoredLabel <NSObject>
+- (UIColor *)textColor;
+- (void)setTextColor:(UIColor *)color;
+@end
+
 @protocol OKBKeyboardBits <NSObject>
 + (id)activeKeyboard;
 + (id)activeInstance;
@@ -259,6 +271,7 @@ static BOOL OKBSettingsFromPrefs(OKBSettings *out) {
     s.blackKeys   = OKBBool(d, OKB_KEY_BLACK_KEYS, s.blackKeys);
     s.colorLabels = OKBBool(d, OKB_KEY_COLOR_LABELS, s.colorLabels);
     s.tintDock    = OKBBool(d, OKB_KEY_TINT_DOCK, s.tintDock);
+    s.colorPredictions = OKBBool(d, OKB_KEY_COLOR_PREDICTIONS, s.colorPredictions);
     id hex = d[@OKB_KEY_LABEL_COLOR];
     uint32_t rgba;
     if ([hex isKindOfClass:[NSString class]] && OKBParseHexColor([hex UTF8String], &rgba)) s.labelRGBA = rgba | 0xFFu;
@@ -302,6 +315,8 @@ static BOOL OKBReloadSettings(void) {
 
 #pragma mark - redraw
 
+static void OKBRefreshPredictionCells(UIView *root);   // prediction bar section below
+
 static void OKBRefreshKeyboard(void) {
     dispatch_async(dispatch_get_main_queue(), ^{
         @try {
@@ -319,6 +334,7 @@ static void OKBRefreshKeyboard(void) {
             if ([kb isKindOfClass:[UIView class]]) {
                 [kb setNeedsLayout];
                 [kb.layer setNeedsDisplay];
+                OKBRefreshPredictionCells(kb.window ?: kb);
             }
         } @catch (__unused id e) {
         }
@@ -575,6 +591,100 @@ static void okb_effectLayoutSubviews(UIView *self, SEL _cmd) {
     }
 }
 
+#pragma mark - hooks: prediction bar words (TextInputUI)
+//
+// Each suggestion is a TUIPredictionViewCell with a UILabel ("normalLabel") and a
+// UIMorphingLabel. The cell picks its colors in _updateColorsForRenderConfig:highlighted:
+// and builds text attributes in displayTextAttributesForMultiline:header:. We swap the
+// text color at every one of those points, only on a dark keyboard.
+
+static Class gPredictionCellClass;
+
+static BOOL OKBPredictionThemeActive(id cell) {
+    OKBSettings s = OKBCurrent();
+    if (!s.enabled || !s.colorPredictions) return NO;
+    id rc = [cell respondsToSelector:@selector(renderConfig)] ? [(id<OKBPredictionCell>)cell renderConfig] : nil;
+    if ([rc respondsToSelector:@selector(lightKeyboard)]) return ![(id<OKBRenderConfig>)rc lightKeyboard];
+    return OKBViewIsDark(cell);
+}
+
+static void OKBApplyPredictionColors(id cell) {
+    if (!OKBPredictionThemeActive(cell)) return;
+    UIColor *c = OKBLabelUIColor();
+    if (!c) return;
+    UILabel *normal = [cell respondsToSelector:@selector(normalLabel)] ? [(id<OKBPredictionCell>)cell normalLabel] : nil;
+    if ([normal isKindOfClass:[UILabel class]] && ![normal.textColor isEqual:c]) normal.textColor = c;
+    id morph = [cell respondsToSelector:@selector(morphingLabel)] ? [(id<OKBPredictionCell>)cell morphingLabel] : nil;
+    if ([morph respondsToSelector:@selector(textColor)] && [morph respondsToSelector:@selector(setTextColor:)]) {
+        if (![[(id<OKBColoredLabel>)morph textColor] isEqual:c]) [(id<OKBColoredLabel>)morph setTextColor:c];
+    }
+}
+
+static NSDictionary *OKBRecolorAttributes(id cell, NSDictionary *attrs) {
+    if (![attrs isKindOfClass:[NSDictionary class]] || !attrs[NSForegroundColorAttributeName]) return attrs;
+    if (!OKBPredictionThemeActive(cell)) return attrs;
+    UIColor *c = OKBLabelUIColor();
+    if (!c) return attrs;
+    NSMutableDictionary *m = [attrs mutableCopy];
+    m[NSForegroundColorAttributeName] = c;
+    return m;
+}
+
+static void (*orig_predSetTextColor)(id, SEL, id);
+static void okb_predSetTextColor(id self, SEL _cmd, id color) {
+    if (OKBPredictionThemeActive(self)) {
+        UIColor *c = OKBLabelUIColor();
+        if (c) color = c;
+    }
+    orig_predSetTextColor(self, _cmd, color);
+}
+
+static void (*orig_predUpdateColors)(id, SEL, id, BOOL);
+static void okb_predUpdateColors(id self, SEL _cmd, id renderConfig, BOOL highlighted) {
+    orig_predUpdateColors(self, _cmd, renderConfig, highlighted);
+    OKBApplyPredictionColors(self);
+}
+
+static void (*orig_predLayoutSubviews)(id, SEL);
+static void okb_predLayoutSubviews(id self, SEL _cmd) {
+    orig_predLayoutSubviews(self, _cmd);
+    OKBApplyPredictionColors(self);
+}
+
+static id (*orig_predDisplayAttrs)(id, SEL, BOOL, BOOL);
+static id okb_predDisplayAttrs(id self, SEL _cmd, BOOL multiline, BOOL header) {
+    return OKBRecolorAttributes(self, orig_predDisplayAttrs(self, _cmd, multiline, header));
+}
+
+static id (*orig_predHeaderAttrs)(id, SEL);
+static id okb_predHeaderAttrs(id self, SEL _cmd) {
+    return OKBRecolorAttributes(self, orig_predHeaderAttrs(self, _cmd));
+}
+
+// After a settings change: let each visible cell recompute its stock colors (our hooks
+// then re-apply ours if the theme is on), so turning the option off restores white.
+static void OKBRefreshPredictionCells(UIView *root) {
+    if (!root || !gPredictionCellClass) return;
+    SEL update = @selector(_updateColorsForRenderConfig:highlighted:);
+    NSMutableArray<UIView *> *stack = [NSMutableArray arrayWithObject:root];
+    NSUInteger visited = 0;
+    while (stack.count && visited++ < 4000) {
+        UIView *v = stack.lastObject;
+        [stack removeLastObject];
+        if ([v isKindOfClass:gPredictionCellClass]) {
+            if ([v respondsToSelector:update] && [v respondsToSelector:@selector(renderConfig)]) {
+                BOOL hl = [v respondsToSelector:@selector(highlighted)]
+                        ? ((BOOL (*)(id, SEL))objc_msgSend)(v, @selector(highlighted)) : NO;
+                ((void (*)(id, SEL, id, BOOL))objc_msgSend)(v, update, [(id<OKBPredictionCell>)v renderConfig], hl);
+            }
+            OKBApplyPredictionColors(v);
+            [v setNeedsLayout];
+            continue;
+        }
+        [stack addObjectsFromArray:v.subviews];
+    }
+}
+
 #pragma mark - hook installation
 
 static BOOL OKBHookMethod(Class cls, SEL sel, IMP replacement, IMP *orig) {
@@ -614,6 +724,16 @@ static void OKBInstallHooks(void) {
                        (IMP)&okb_cacheEnabled, (IMP *)&orig_cacheEnabled);
     OKBHookClassMethod(objc_getClass("UIKeyboardDockItem"), @selector(_darkStyleGlyphColor),
                        (IMP)&okb_darkGlyphColor, (IMP *)&orig_darkGlyphColor);
+
+    // prediction bar words. UIKit loads TextInputUI lazily; load it now so the class
+    // exists to be hooked (same approach as other keyboard tweaks).
+    dlopen("/System/Library/PrivateFrameworks/TextInputUI.framework/TextInputUI", RTLD_LAZY);
+    gPredictionCellClass = objc_getClass("TUIPredictionViewCell");
+    OKB_HOOK("TUIPredictionViewCell", setTextColor:, predSetTextColor);
+    OKB_HOOK("TUIPredictionViewCell", _updateColorsForRenderConfig:highlighted:, predUpdateColors);
+    OKB_HOOK("TUIPredictionViewCell", layoutSubviews, predLayoutSubviews);
+    OKB_HOOK("TUIPredictionViewCell", displayTextAttributesForMultiline:header:, predDisplayAttrs);
+    OKB_HOOK("TUIPredictionViewCell", headerTextAttributes, predHeaderAttrs);
 
 #if OKB_SIMULATOR
     atomic_store(&gNameHookInstalled, getenv("OKB_SIM_ASSUME_NAME_HOOK") != NULL);

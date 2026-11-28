@@ -47,6 +47,7 @@ static OKBSettings OKBReadSettings(void) {
     s.blackKeys   = OKBPrefBool(OKB_KEY_BLACK_KEYS, s.blackKeys);
     s.colorLabels = OKBPrefBool(OKB_KEY_COLOR_LABELS, s.colorLabels);
     s.tintDock    = OKBPrefBool(OKB_KEY_TINT_DOCK, s.tintDock);
+    s.colorPredictions = OKBPrefBool(OKB_KEY_COLOR_PREDICTIONS, s.colorPredictions);
     s.labelRGBA   = OKBPrefLabelRGBA();
     return s;
 }
@@ -234,9 +235,10 @@ static NSArray<NSString *> *OKBPresetNames(void) {
         [s addObject:[self okb_group:nil footer:@"Works on the dark keyboard: Dark Mode, or apps that use a dark keyboard."]];
         [s addObject:[self okb_switch:@"Enabled" key:OKB_KEY_ENABLED fallback:YES]];
 
-        [s addObject:[self okb_group:@"Keys" footer:@"Black keys makes every key and key pop-up pure black. Color the characters draws letters, numbers and symbols in the color below."]];
+        [s addObject:[self okb_group:@"Keys" footer:@"Black keys makes every key and key pop-up pure black. Color the characters draws letters, numbers and symbols in the color below, and Color prediction words does the same for the suggestions above the keys."]];
         [s addObject:[self okb_switch:@"Black keys" key:OKB_KEY_BLACK_KEYS fallback:YES]];
         [s addObject:[self okb_switch:@"Color the characters" key:OKB_KEY_COLOR_LABELS fallback:YES]];
+        [s addObject:[self okb_switch:@"Color prediction words" key:OKB_KEY_COLOR_PREDICTIONS fallback:YES]];
 
         [s addObject:[self okb_group:@"Character color" footer:@"Tap Color to pick any color, or tap a preset. A keyboard that is already open updates when you go back to that app."]];
         PSSpecifier *color = [PSSpecifier preferenceSpecifierNamed:@"Color" target:self set:nil get:nil
@@ -345,7 +347,7 @@ static NSArray<NSString *> *OKBPresetNames(void) {
 
 - (void)okb_resetDefaults:(PSSpecifier *)specifier {
     const char *keys[] = { OKB_KEY_ENABLED, OKB_KEY_BLACK_KEYS, OKB_KEY_COLOR_LABELS,
-                           OKB_KEY_LABEL_COLOR, OKB_KEY_TINT_DOCK, NULL };
+                           OKB_KEY_LABEL_COLOR, OKB_KEY_TINT_DOCK, OKB_KEY_COLOR_PREDICTIONS, NULL };
     for (int i = 0; keys[i]; i++)
         CFPreferencesSetAppValue((__bridge CFStringRef)@(keys[i]), NULL, OKB_CF_DOMAIN);
     CFPreferencesAppSynchronize(OKB_CF_DOMAIN);

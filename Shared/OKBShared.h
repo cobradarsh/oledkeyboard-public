@@ -33,6 +33,7 @@
 #define OKB_KEY_COLOR_LABELS "colorLabels"   // color the characters
 #define OKB_KEY_LABEL_COLOR  "labelColor"    // "#RRGGBB"
 #define OKB_KEY_TINT_DOCK    "tintDock"      // color the globe / mic under the keys
+#define OKB_KEY_COLOR_PREDICTIONS "colorPredictions" // color the words in the prediction bar
 
 #define OKB_DEFAULT_LABEL_COLOR      "#64D2FF"
 #define OKB_DEFAULT_LABEL_RGBA       0x64D2FFFFu
@@ -42,6 +43,7 @@ typedef struct {
     bool     blackKeys;
     bool     colorLabels;
     bool     tintDock;
+    bool     colorPredictions;
     uint32_t labelRGBA;      // 0xRRGGBBAA
 } OKBSettings;
 
@@ -51,6 +53,7 @@ static inline OKBSettings OKBDefaultSettings(void) {
     s.blackKeys = true;
     s.colorLabels = true;
     s.tintDock = false;
+    s.colorPredictions = true;
     s.labelRGBA = OKB_DEFAULT_LABEL_RGBA;
     return s;
 }
@@ -59,6 +62,7 @@ static inline OKBSettings OKBDefaultSettings(void) {
 //   bit 63      : valid marker (0 means "never published")
 //   bits 16..47 : label color 0xRRGGBBAA
 //   bit 0..3    : enabled, blackKeys, colorLabels, tintDock
+//   bit 4       : prediction words NOT colored (inverted so state from 0.1.0 means "on")
 #define OKB_STATE_VALID (1ULL << 63)
 
 static inline uint64_t OKBPackSettings(OKBSettings s) {
@@ -68,6 +72,7 @@ static inline uint64_t OKBPackSettings(OKBSettings s) {
     if (s.blackKeys)   v |= 1ULL << 1;
     if (s.colorLabels) v |= 1ULL << 2;
     if (s.tintDock)    v |= 1ULL << 3;
+    if (!s.colorPredictions) v |= 1ULL << 4;
     return v;
 }
 
@@ -78,12 +83,14 @@ static inline bool OKBUnpackSettings(uint64_t v, OKBSettings *out) {
     out->blackKeys   = (v >> 1) & 1;
     out->colorLabels = (v >> 2) & 1;
     out->tintDock    = (v >> 3) & 1;
+    out->colorPredictions = !((v >> 4) & 1);
     return true;
 }
 
 static inline bool OKBSettingsEqual(OKBSettings a, OKBSettings b) {
     return a.enabled == b.enabled && a.blackKeys == b.blackKeys &&
            a.colorLabels == b.colorLabels && a.tintDock == b.tintDock &&
+           a.colorPredictions == b.colorPredictions &&
            a.labelRGBA == b.labelRGBA;
 }
 
