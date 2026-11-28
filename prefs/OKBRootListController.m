@@ -235,7 +235,7 @@ static NSArray<NSString *> *OKBPresetNames(void) {
         [s addObject:[self okb_group:nil footer:@"Works on the dark keyboard: Dark Mode, or apps that use a dark keyboard."]];
         [s addObject:[self okb_switch:@"Enabled" key:OKB_KEY_ENABLED fallback:YES]];
 
-        [s addObject:[self okb_group:@"Keys" footer:@"Black keys makes every key and key pop-up pure black. Color the characters draws letters, numbers and symbols in the color below, and Color prediction words does the same for the suggestions above the keys."]];
+        [s addObject:[self okb_group:@"Keys" footer:@"Black keys makes every key, key pop-up and the box behind a suggested word pure black. Color the characters draws letters, numbers and symbols in the color below, and Color prediction words does the same for the suggestions above the keys."]];
         [s addObject:[self okb_switch:@"Black keys" key:OKB_KEY_BLACK_KEYS fallback:YES]];
         [s addObject:[self okb_switch:@"Color the characters" key:OKB_KEY_COLOR_LABELS fallback:YES]];
         [s addObject:[self okb_switch:@"Color prediction words" key:OKB_KEY_COLOR_PREDICTIONS fallback:YES]];
@@ -255,8 +255,8 @@ static NSArray<NSString *> *OKBPresetNames(void) {
         [presets setProperty:@56 forKey:@"height"];
         [s addObject:presets];
 
-        [s addObject:[self okb_group:@"Extras" footer:@"Also colors the globe and microphone icons under the keys."]];
-        [s addObject:[self okb_switch:@"Color globe & mic icons" key:OKB_KEY_TINT_DOCK fallback:NO]];
+        [s addObject:[self okb_group:@"Extras" footer:@"Colors the globe, microphone and other dock icons under the keys (including buttons added by other tweaks, when their icon follows the tint)."]];
+        [s addObject:[self okb_switch:@"Color globe & dock icons" key:OKB_KEY_TINT_DOCK fallback:YES]];
 
         [s addObject:[self okb_group:@"Try it" footer:nil]];
         PSSpecifier *test = [PSSpecifier preferenceSpecifierNamed:@"" target:self

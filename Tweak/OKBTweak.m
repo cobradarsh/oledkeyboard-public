@@ -77,6 +77,11 @@
 - (UILabel *)normalLabel;
 - (id)morphingLabel;
 - (id)renderConfig;
+- (UIView *)backgroundView;
+- (UIColor *)highlightColor;
+- (void)setHighlightColor:(UIColor *)color;
+- (UIColor *)backgroundViewHighlightColor;
+- (void)setBackgroundViewHighlightColor:(UIColor *)color;
 @end
 
 @protocol OKBColoredLabel <NSObject>
@@ -685,9 +690,27 @@ static id okb_currentTextSuggestions(UIViewController *self, SEL _cmd) {
 }
 
 static void (*orig_dockLayoutSubviews)(id, SEL);
+// Dock icons under the keys: the globe, the mic, and buttons other tweaks put there
+// (e.g. Textyle). Template / SF Symbol images follow tintColor; UIKit's own dock
+// items also ask +[UIKeyboardDockItem _darkStyleGlyphColor] (hooked above).
+static void OKBTintDockSubviews(UIView *view, UIColor *color, int depth) {
+    if (depth > 6) return;
+    for (UIView *v in view.subviews) {
+        if (([v isKindOfClass:[UIButton class]] || [v isKindOfClass:[UIImageView class]]) && ![v.tintColor isEqual:color])
+            v.tintColor = color;
+        OKBTintDockSubviews(v, color, depth + 1);
+    }
+}
+
 static void okb_dockLayoutSubviews(UIView *self, SEL _cmd) {
     orig_dockLayoutSubviews(self, _cmd);
-    if (OKBCurrent().enabled) self.backgroundColor = OKBBackdropColor(self);
+    OKBSettings s = OKBCurrent();
+    if (!s.enabled) return;
+    self.backgroundColor = OKBBackdropColor(self);
+    if (s.tintDock && OKBViewIsDark(self)) {
+        UIColor *c = OKBLabelUIColor();
+        if (c) OKBTintDockSubviews(self, c, 0);
+    }
 }
 
 static Class OKBLazyClass(Class *slot, const char *name) {
@@ -725,15 +748,46 @@ static void okb_effectLayoutSubviews(UIView *self, SEL _cmd) {
 
 static Class gPredictionCellClass;
 
+// works for TUIPredictionViewCell and TUIPredictionView (both have -renderConfig)
+static BOOL OKBPredictionViewIsDark(id view) {
+    id rc = [view respondsToSelector:@selector(renderConfig)] ? [(id<OKBPredictionCell>)view renderConfig] : nil;
+    if ([rc respondsToSelector:@selector(lightKeyboard)]) return ![(id<OKBRenderConfig>)rc lightKeyboard];
+    return OKBViewIsDark(view);
+}
+
+// colored words
 static BOOL OKBPredictionThemeActive(id cell) {
     OKBSettings s = OKBCurrent();
-    if (!s.enabled || !s.colorPredictions) return NO;
-    id rc = [cell respondsToSelector:@selector(renderConfig)] ? [(id<OKBPredictionCell>)cell renderConfig] : nil;
-    if ([rc respondsToSelector:@selector(lightKeyboard)]) return ![(id<OKBRenderConfig>)rc lightKeyboard];
-    return OKBViewIsDark(cell);
+    return s.enabled && s.colorPredictions && OKBPredictionViewIsDark(cell);
+}
+
+// black box behind the suggested / autocorrect word (and the press highlight)
+static BOOL OKBPredictionBlackActive(id view) {
+    OKBSettings s = OKBCurrent();
+    return s.enabled && s.blackKeys && OKBPredictionViewIsDark(view);
+}
+
+static void OKBBlackenPredictionCell(id cell) {
+    static __thread BOOL busy;   // the setters below can re-enter our cell hooks
+    if (busy || !OKBPredictionBlackActive(cell)) return;
+    busy = YES;
+    UIColor *black = [UIColor blackColor];
+    id<OKBPredictionCell> c = cell;
+    if ([cell respondsToSelector:@selector(backgroundViewHighlightColor)] &&
+        [cell respondsToSelector:@selector(setBackgroundViewHighlightColor:)] &&
+        ![[c backgroundViewHighlightColor] isEqual:black])
+        [c setBackgroundViewHighlightColor:black];
+    if ([cell respondsToSelector:@selector(highlightColor)] && [cell respondsToSelector:@selector(setHighlightColor:)] &&
+        ![[c highlightColor] isEqual:black])
+        [c setHighlightColor:black];
+    UIView *bg = [cell respondsToSelector:@selector(backgroundView)] ? [c backgroundView] : nil;
+    UIColor *bgColor = [bg isKindOfClass:[UIView class]] ? bg.backgroundColor : nil;
+    if (bgColor && CGColorGetAlpha(bgColor.CGColor) > 0.01 && ![bgColor isEqual:black]) bg.backgroundColor = black;
+    busy = NO;
 }
 
 static void OKBApplyPredictionColors(id cell) {
+    OKBBlackenPredictionCell(cell);
     if (!OKBPredictionThemeActive(cell)) return;
     UIColor *c = OKBLabelUIColor();
     if (!c) return;
@@ -743,6 +797,21 @@ static void OKBApplyPredictionColors(id cell) {
     if ([morph respondsToSelector:@selector(textColor)] && [morph respondsToSelector:@selector(setTextColor:)]) {
         if (![[(id<OKBColoredLabel>)morph textColor] isEqual:c]) [(id<OKBColoredLabel>)morph setTextColor:c];
     }
+}
+
+// +[TUIPredictionViewCell cellHighlightColorForDarkStyle:]
+static id (*orig_predCellHighlightColor)(id, SEL, BOOL);
+static id okb_predCellHighlightColor(id self, SEL _cmd, BOOL darkStyle) {
+    OKBSettings s = OKBCurrent();
+    if (darkStyle && s.enabled && s.blackKeys) return [UIColor blackColor];
+    return orig_predCellHighlightColor(self, _cmd, darkStyle);
+}
+
+// -[TUIPredictionView setHighlightColor:] (the view hands this to its cells)
+static void (*orig_predViewSetHighlightColor)(id, SEL, id);
+static void okb_predViewSetHighlightColor(id self, SEL _cmd, id color) {
+    if (OKBPredictionBlackActive(self)) color = [UIColor blackColor];
+    orig_predViewSetHighlightColor(self, _cmd, color);
 }
 
 static NSDictionary *OKBRecolorAttributes(id cell, NSDictionary *attrs) {
@@ -865,6 +934,9 @@ static void OKBInstallHooks(void) {
     OKB_HOOK("TUIPredictionViewCell", layoutSubviews, predLayoutSubviews);
     OKB_HOOK("TUIPredictionViewCell", displayTextAttributesForMultiline:header:, predDisplayAttrs);
     OKB_HOOK("TUIPredictionViewCell", headerTextAttributes, predHeaderAttrs);
+    OKBHookClassMethod(objc_getClass("TUIPredictionViewCell"), @selector(cellHighlightColorForDarkStyle:),
+                       (IMP)&okb_predCellHighlightColor, (IMP *)&orig_predCellHighlightColor);
+    OKB_HOOK("TUIPredictionView", setHighlightColor:, predViewSetHighlightColor);
 
 #if OKB_SIMULATOR
     atomic_store(&gNameHookInstalled, getenv("OKB_SIM_ASSUME_NAME_HOOK") != NULL);

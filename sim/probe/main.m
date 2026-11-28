@@ -137,6 +137,15 @@ static void LogCounters(NSString *when) {
         BOOL ok = [self.field becomeFirstResponder];
         PLog(@"becomeFirstResponder -> %d", ok);
     });
+    // type a misspelled word so the prediction bar shows its boxed autocorrect suggestion
+    const char *typeText = getenv("OKB_SIM_TYPE");
+    if (typeText) {
+        NSString *t = @(typeText);
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            [self.field insertText:t];
+            PLog(@"typed %@", t);
+        });
+    }
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         LogCounters(@"t+8s");
         DumpKeyboardWindows();

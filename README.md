@@ -1,4 +1,4 @@
-# OledKeyboard 0.1.4 (custom build)
+# OledKeyboard 0.1.5 (custom build)
 
 OLED-black iOS keyboard with colored characters, for RootHide (iOS 15–16, ElleKit).
 Rewrite of dvntm's OledKeyboard 0.0.3: same background behaviour, plus black key caps,
@@ -13,7 +13,8 @@ colored labels, and a Settings pane.
 | Colored characters | Text color in the key traits is set to a custom name `OKBC_RRGGBBAA`; a `UIKBGetNamedColor` hook turns it into the color picked in Settings |
 | Long-press accent menu | Selected entry is filled with the label color, black text |
 | Prediction bar words | `TUIPredictionViewCell` (TextInputUI): `setTextColor:`, `_updateColorsForRenderConfig:highlighted:`, `layoutSubviews`, text-attribute methods |
-| Globe / mic icons (optional) | `+[UIKeyboardDockItem _darkStyleGlyphColor]` |
+| Box behind the suggested / autocorrect word | `TUIPredictionViewCell` highlight colors and background view, `+cellHighlightColorForDarkStyle:`, `-[TUIPredictionView setHighlightColor:]` → black |
+| Globe / dock icons (on by default) | `+[UIKeyboardDockItem _darkStyleGlyphColor]`, plus `tintColor` on every button / image view in `UIKeyboardDockView` |
 
 Only the dark keyboard is changed (Dark Mode, or apps that ask for a dark keyboard).
 Lock-screen passcode keyboards are never touched.
@@ -34,7 +35,7 @@ Lock-screen passcode keyboards are never touched.
 - **Enabled**
 - **Black keys**, **Color the characters**, **Color prediction words**
 - **Color**: opens the iOS color picker. Presets: red, orange, yellow, green, cyan, blue, purple, pink, white
-- **Color globe & mic icons**
+- **Color globe & dock icons**
 - **Try it**: a text field to see the keyboard without leaving Settings
 - **Reset to defaults**
 

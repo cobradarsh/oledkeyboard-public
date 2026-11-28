@@ -32,7 +32,7 @@
 #define OKB_KEY_BLACK_KEYS   "blackKeys"     // pure black key caps
 #define OKB_KEY_COLOR_LABELS "colorLabels"   // color the characters
 #define OKB_KEY_LABEL_COLOR  "labelColor"    // "#RRGGBB"
-#define OKB_KEY_TINT_DOCK    "tintDock"      // color the globe / mic under the keys
+#define OKB_KEY_TINT_DOCK    "tintDock"      // color the globe / dock icons under the keys
 #define OKB_KEY_COLOR_PREDICTIONS "colorPredictions" // color the words in the prediction bar
 
 #define OKB_DEFAULT_LABEL_COLOR      "#64D2FF"
@@ -52,7 +52,7 @@ static inline OKBSettings OKBDefaultSettings(void) {
     s.enabled = true;
     s.blackKeys = true;
     s.colorLabels = true;
-    s.tintDock = false;
+    s.tintDock = true;
     s.colorPredictions = true;
     s.labelRGBA = OKB_DEFAULT_LABEL_RGBA;
     return s;

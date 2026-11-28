@@ -68,8 +68,8 @@ grab_log() {
 
 # ---- A: stock
 log "scenario A (stock)"
-SIMCTL_CHILD_OKB_SIM_STOCK=1 xcrun simctl launch --terminate-running-process "$UDID" com.okb.probe
-sleep 12
+SIMCTL_CHILD_OKB_SIM_STOCK=1 SIMCTL_CHILD_OKB_SIM_TYPE=Thsi xcrun simctl launch --terminate-running-process "$UDID" com.okb.probe
+sleep 30
 shot A_stock
 grab_log A
 
@@ -88,8 +88,9 @@ export SIMCTL_CHILD_OKB_SIM_ASSUME_NAME_HOOK=1
 export SIMCTL_CHILD_OKB_SIM_COLOR1="FF2D55"
 export SIMCTL_CHILD_OKB_SIM_COLOR2="30D158"
 export SIMCTL_CHILD_OKB_SIM_CHANGE_AFTER=45
+export SIMCTL_CHILD_OKB_SIM_TYPE=Thsi
 OUTPUT="$(xcrun simctl launch --wait-for-debugger --terminate-running-process "$UDID" com.okb.probe)"
-unset SIMCTL_CHILD_OKB_SIM_ASSUME_NAME_HOOK SIMCTL_CHILD_OKB_SIM_COLOR1 SIMCTL_CHILD_OKB_SIM_COLOR2 SIMCTL_CHILD_OKB_SIM_CHANGE_AFTER
+unset SIMCTL_CHILD_OKB_SIM_ASSUME_NAME_HOOK SIMCTL_CHILD_OKB_SIM_COLOR1 SIMCTL_CHILD_OKB_SIM_COLOR2 SIMCTL_CHILD_OKB_SIM_CHANGE_AFTER SIMCTL_CHILD_OKB_SIM_TYPE
 echo "$OUTPUT"
 PID="${OUTPUT##*: }"
 {
