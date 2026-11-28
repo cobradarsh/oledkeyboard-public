@@ -37,6 +37,39 @@ def __lldb_init_module(debugger, internal_dict):
     log("triple=%s arm64=%s locations=%d" % (target.GetTriple(), _arm64, bp.GetNumLocations()))
     for loc in bp:
         log("  location %s" % loc.GetAddress())
+    # trace who builds keyboard image cache keys and who reads the cache
+    for rx in _TRACE_RX:
+        tbp = target.BreakpointCreateByRegex(rx)
+        tbp.SetScriptCallbackFunction("lldb_okb.on_trace")
+        log("trace %s -> %d locations" % (rx, tbp.GetNumLocations()))
+
+
+_TRACE_RX = [
+    r"^-\[UIKBKeyplaneView cacheKey",
+    r"^-\[UIKBKeyView cacheKey",
+    r"^-\[UIKBBackgroundView cacheKey",
+    r"^-\[UIKBKeyplaneView (cacheIdentifierForKey|drawContentsOfRenderers|useDefaultKeyplaneCacheToken)",
+    r"^-\[UIKeyboardCache ",
+    r"^-\[UIKBCacheToken (string|isUsable)",
+    r"^-\[TIImageCacheClient ",
+]
+_trace_seen = set()
+
+
+def on_trace(frame, bp_loc, internal_dict):
+    try:
+        th = frame.GetThread()
+        n = th.GetNumFrames()
+        names = [frame.GetFunctionName() or "?"]
+        for i in (1, 2, 3):
+            names.append((th.GetFrameAtIndex(i).GetFunctionName() or "?") if n > i else "-")
+        key = tuple(names)
+        if key not in _trace_seen and len(_trace_seen) < 600:
+            _trace_seen.add(key)
+            log("TRACE " + " <- ".join(key))
+    except Exception as e:
+        log("trace error: %r" % (e,))
+    return False
 
 
 def _eval(frame, expr):
