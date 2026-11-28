@@ -1,4 +1,4 @@
-# OledKeyboard 0.1.1 (custom build)
+# OledKeyboard 0.1.2 (custom build)
 
 OLED-black iOS keyboard with colored characters, for RootHide (iOS 15–16, ElleKit).
 Rewrite of dvntm's OledKeyboard 0.0.3: same background behaviour, plus black key caps,
@@ -22,9 +22,13 @@ Lock-screen passcode keyboards are never touched.
 - If the color-name hook can't be installed, labels fall back to UIKit's own white.
 - Self-test: if key traits carrying our color name get drawn but UIKit never asks the
   hook to resolve one, the tweak switches to white labels and redraws.
-- UIKit's keyboard image cache is bypassed while the theme is on, so themed renders are
-  never stored under Apple's cache keys. Turning the tweak off, or removing it, gives the
-  stock keyboard back.
+- Keyboard image cache: UIKit keeps rendered keyboard images in a cache that outlives
+  the app, and some apps (TrollStore installs) read it even when `+[UIKeyboardCache enabled]`
+  says no. So themed keyplanes and keys get their own cache keys (`cacheKey` /
+  `cacheKeysForRenderFlags:` on `UIKBKeyplaneView` and `UIKBKeyView` get an `_okb…` suffix
+  that includes the color). A stock gray image can never be reused for a themed keyboard,
+  and the cache is purged at every respring and settings change. Turning the tweak off, or
+  removing it, gives the stock keyboard back.
 
 ## Settings → OLED Keyboard
 - **Enabled**
